@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Hub</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c96442'/%3E%3Cpath d='M18 24l10 8-10 8' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M33 41h13' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f7f5ef; --card: #ffffff; --ink: #1f1d1a; --soft: #6b665d; --faint: #9a948a;
+    --line: #e6e1d6; --accent: #c15f3c; --accent-ink: #ffffff; --accent-soft: #f6e7df;
+    --green: #2e9e5b; --amber: #d08a1c; --red: #c0392b; --chip: #f1ede4; --shadow: 0 1px 2px rgba(60,50,30,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1b19; --card: #262522; --ink: #f1eee7; --soft: #b0aa9e; --faint: #7d786e;
+      --line: #36342f; --accent: #d97757; --accent-ink: #1c1b19; --accent-soft: #3a2a23;
+      --green: #4cc27d; --amber: #e3a53d; --red: #e5604d; --chip: #32302c; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+  .mark {
+    width: 38px; height: 38px; border-radius: 10px; background: var(--accent); flex: none;
+    display: grid; place-items: center;
+  }
+  .mark svg { width: 22px; height: 22px; }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -.01em; }
+  .sub { color: var(--soft); font-size: 13px; }
+  .search { margin-left: auto; position: relative; }
+  .search input {
+    width: 250px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); font: inherit; outline: none;
+  }
+  .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .banner {
+    background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 22px; display: flex; gap: 14px; align-items: center;
+  }
+  .banner b { display: block; margin-bottom: 2px; }
+  .banner .names { color: var(--soft); font-size: 13px; }
+  .banner .btns { margin-left: auto; display: flex; gap: 8px; flex: none; }
+
+  h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--faint);
+    margin: 26px 4px 8px; font-weight: 600;
+  }
+  .row {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    margin-bottom: 8px; box-shadow: var(--shadow); overflow: hidden;
+  }
+  .row.live { border-left: 3px solid var(--green); }
+  .top { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
+  .top:hover { background: color-mix(in srgb, var(--chip) 45%, transparent); }
+  .info { min-width: 0; flex: 1; }
+  .title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .title h3 {
+    margin: 0; font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .badge {
+    flex: none; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 99px;
+    background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green);
+  }
+  .badge.busy { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+  /* Window colour: the dot matches the tint of the conversation's Terminal window. */
+  .dot {
+    flex: none; width: 15px; height: 15px; padding: 0; border-radius: 50%;
+    border: 1.5px dashed var(--faint); background: transparent;
+  }
+  .dot.set { border: 1.5px solid color-mix(in srgb, var(--ink) 22%, transparent); }
+  .dot:hover { transform: scale(1.18); border-color: var(--ink); }
+  .swatches { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin-top: 9px; font-size: 12.5px; color: var(--soft); }
+  .swatches .dot { width: 22px; height: 22px; }
+  .swatches .dot.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+  /* Context meter: how full the conversation's memory is. */
+  .ctx { display: inline-flex; align-items: center; gap: 5px; }
+  .ctx i { display: inline-block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .ctx b { display: block; height: 100%; background: var(--faint); }
+  .ctx.high { color: var(--amber); } .ctx.high b { background: var(--amber); }
+  .ctx.full { color: var(--red); font-weight: 600; } .ctx.full b { background: var(--red); }
+  /* Matches found inside a conversation. */
+  .found { margin-top: 8px; border-left: 2px solid var(--accent); padding-left: 10px; }
+  .foundn { font-size: 12px; color: var(--soft); margin-bottom: 3px; }
+  .hit { font-size: 13px; color: var(--soft); margin-top: 3px; overflow-wrap: anywhere; }
+  .hit .who { color: var(--faint); font-size: 12px; margin-right: 8px; }
+  mark { background: color-mix(in srgb, var(--amber) 38%, transparent); color: var(--ink); border-radius: 3px; padding: 0 2px; }
+  .look { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); }
+  .look select { font: inherit; font-size: 12.5px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 2px 4px; }
+  .look .dot { width: 17px; height: 17px; }
+  .look .dot.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+  .meta { color: var(--soft); font-size: 12.5px; margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .folder {
+    background: var(--chip); border-radius: 6px; padding: 0 7px;
+    font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink);
+  }
+  .snip {
+    color: var(--faint); font-size: 13px; margin-top: 4px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .actions[hidden] { display: none; }
+  button {
+    font: inherit; font-size: 13.5px; font-weight: 600; border-radius: 9px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 7px 13px;
+  }
+  button:hover { border-color: var(--faint); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover { filter: brightness(1.07); }
+  button.ghost { border-color: transparent; background: transparent; color: var(--soft); font-weight: 500; }
+  button.ghost:hover { background: var(--chip); color: var(--ink); }
+  button.star { border: none; background: none; padding: 4px 6px; font-size: 17px; color: var(--line); line-height: 1; }
+  button.star:hover, button.star.on { color: var(--amber); }
+  button:disabled { opacity: .55; cursor: default; }
+
+  .detail { border-top: 1px solid var(--line); padding: 14px 16px 12px; display: none; }
+  .row.open .detail { display: block; }
+  .detail h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+  .turn { display: flex; gap: 10px; margin-bottom: 8px; font-size: 13.5px; }
+  .turn .who { flex: none; width: 52px; color: var(--faint); font-size: 12px; padding-top: 1px; }
+  .turn .what { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.4em; overflow: hidden; }
+  .turn.claude .what { color: var(--soft); }
+  .facts { color: var(--faint); font-size: 12.5px; margin: 12px 0 10px; display: flex; gap: 6px 16px; flex-wrap: wrap; }
+  .facts code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--soft); }
+  .tools { display: flex; gap: 4px; flex-wrap: wrap; margin-left: -8px; }
+  .renamer { display: flex; gap: 8px; margin-top: 10px; }
+  .renamer input {
+    flex: 1; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); font: inherit; outline: none;
+  }
+  .renamer input:focus { border-color: var(--accent); }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; }
+  .toolbar .grow { flex: 1; }
+  .toolbar select, .toolbar button { font-size: 13px; padding: 5px 10px; font-weight: 500; color: var(--soft); }
+  .toolbar select {
+    font-family: inherit; border-radius: 9px; border: 1px solid var(--line); background: var(--card); cursor: pointer;
+  }
+  .toolbar button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+  .check { width: 18px; height: 18px; accent-color: var(--accent); flex: none; margin: 0; pointer-events: none; }
+  .row.picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 45%, var(--card)); }
+  .danger-text { color: var(--red) !important; }
+  button.danger { background: var(--red); border-color: var(--red); color: #fff; }
+  .confirm {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px;
+    border-radius: 10px; background: color-mix(in srgb, var(--red) 11%, transparent); font-size: 13.5px;
+  }
+  .confirm span { flex: 1; min-width: 200px; }
+  #bulk { position: sticky; bottom: 14px; z-index: 5; }
+  .bulkbar {
+    margin-top: 16px; background: var(--ink); color: var(--bg); border-radius: 13px; padding: 10px 12px 10px 16px;
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 13.5px;
+  }
+  .bulkbar .grow { flex: 1; min-width: 120px; }
+  .bulkbar button { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 35%, transparent); padding: 6px 12px; }
+  .bulkbar button:hover { border-color: var(--bg); }
+  .bulkbar button.danger { background: var(--red); border-color: var(--red); color: #fff; }
+  .toolbar button.primary { color: var(--accent-ink); font-weight: 600; }
+  .newpanel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+    margin: 8px 0 6px; box-shadow: var(--shadow);
+  }
+  .newpanel h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+  .newpanel h4:not(:first-child) { margin-top: 14px; }
+  .folders { display: flex; flex-wrap: wrap; gap: 8px; }
+  .folders button { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-weight: 500; }
+  .folders button small { color: var(--faint); font-size: 12px; }
+  .newpanel .hint { color: var(--faint); font-size: 12.5px; margin-top: 12px; }
+  .badge.packed { background: var(--chip); color: var(--soft); }
+  .badge.job { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .facts.parts { margin: -4px 0 10px; }
+  .facts.parts b { font-weight: 500; color: var(--soft); }
+  .empty { color: var(--soft); text-align: center; padding: 50px 0; }
+  .linkish { background: none; border: none; color: var(--soft); font-weight: 500; padding: 4px; text-decoration: underline; }
+  footer { margin-top: 30px; color: var(--faint); font-size: 12.5px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  footer label { display: flex; gap: 7px; align-items: center; cursor: pointer; color: var(--soft); }
+  #toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px;
+    font-size: 13.5px; opacity: 0; transition: .2s; pointer-events: none; max-width: 80vw;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+  @media (max-width: 640px) {
+    header { flex-wrap: wrap; } .search { margin-left: 0; width: 100%; } .search input { width: 100%; }
+    .banner { flex-direction: column; align-items: flex-start; } .banner .btns { margin-left: 0; }
+    .snip { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l5 4-5 4"/><path d="M13 17h6"/></svg></div>
+    <div>
+      <h1>Claude Hub</h1>
+      <div class="sub" id="sub">Loading your conversations…</div>
+    </div>
+    <div class="search"><input id="q" type="search" placeholder="Search everything said" autocomplete="off"></div>
+  </header>
+  <div id="restore"></div>
+  <div class="toolbar">
+    <button class="primary" data-act="new-toggle">+ New conversation</button>
+    <span class="grow"></span>
+    <select id="sort" title="Sort order">
+      <option value="recent">Newest first</option>
+      <option value="largest">Largest first</option>
+      <option value="name">By name</option>
+    </select>
+    <button id="selectBtn" data-act="select-mode">Select</button>
+  </div>
+  <div id="newPanel"></div>
+  <main id="list"></main>
+  <div id="bulk"></div>
+  <footer>
+    <label><input type="checkbox" id="autoOpen"> Open Claude Hub after a restart when conversations were open</label>
+    <label><input type="checkbox" id="menuBar"> Keep Claude Hub in the menu bar</label>
+    <label title="Lets you carry on a resumed conversation from your phone or claude.ai. Needs a Claude plan that includes Remote Control."><input type="checkbox" id="remoteControl"> Turn on Remote Control when resuming</label>
+    <span class="look" id="look"></span>
+    <span id="hiddenToggle"></span>
+  </footer>
+</div>
+<div id="toast"></div>
+<script>
+const state = { data: null, raw: "", open: new Set(), q: "", showHidden: false, renaming: null, busy: new Set(),
+  selectMode: false, selected: new Set(), sort: "recent", confirming: null, newOpen: false, coloring: null,
+  deep: { q: "", hits: {} }, lookHtml: "" };
+const nativeApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hub);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove("show"), 3800);
+}
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Claude-Hub": "1" }, body: JSON.stringify(body || {}) });
+    return await r.json();
+  } catch (e) {
+    return { ok: false, error: "The hub is not answering." };
+  }
+}
+
+function ago(ts) {
+  if (!ts) return "";
+  const d = new Date(ts), mins = (Date.now() - d) / 60000;
+  if (mins < 1) return "just now";
+  if (mins < 60) return Math.floor(mins) + " min ago";
+  if (mins < 60 * 24) return Math.floor(mins / 60) + " h ago";
+  const days = Math.floor(mins / 1440);
+  if (days === 1) return "yesterday";
+  if (days < 7) return days + " days ago";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+const when = (ts) => ts ? new Date(ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+const tilde = (p) => !p ? "" : (p === state.data.home ? "~" : p.startsWith(state.data.home + "/") ? "~" + p.slice(state.data.home.length) : p);
+const size = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+const oneLine = (s) => String(s || "").replace(/<\/?pasted_content[^>]*>/g, "").replace(/\s+/g, " ").trim();
+const firstPara = (s) => String(s || "").split(/\n\s*\n/)[0].replace(/\*\*|`/g, "").trim();
+const tok = (n) => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
+const pctOf = (c) => Math.min(100, Math.round(100 * c.tokens / c.limit));
+const deepHits = () => state.q && state.deep.q.toLowerCase() === state.q.toLowerCase() ? state.deep.hits : {};
+function mark(text) {
+  const words = state.q.toLowerCase().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return esc(text);
+  return String(text).split(new RegExp("(" + words.join("|") + ")", "gi")).map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join("");
+}
+const colorHex = (name) => ((state.data.colors || []).find(([n]) => n === name) || [])[1] || "";
+const colorLabel = (name) => name === "gray" ? "No tint" : name[0].toUpperCase() + name.slice(1);
+const command = (s) => `cd '${(s.launch || "").replace(/'/g, "'\\''")}' && claude --resume ${s.id}`;
+
+function rowHtml(s) {
+  const last = s.recent.length ? s.recent[s.recent.length - 1].t : "";
+  const working = s.job && !s.job.error;
+  const badge = working ? `<span class="badge job">${s.job.kind === "archive" ? "Compressing…" : "Unpacking…"}</span>`
+    : s.live ? `<span class="badge ${s.live.status === "idle" ? "" : "busy"}">${s.live.status === "busy" ? "Working" : s.live.status === "blocked" ? "Needs you" : "Open"}</span>`
+    : s.archived ? `<span class="badge packed">Compressed</span>` : "";
+  const sizeText = s.archived ? `${size(s.size)} (was ${size(s.archived.full_size)})` : size(s.size);
+  const parts = s.parts.length > 1 ? `<div class="facts parts">${s.parts.map(([name, bytes]) => `<span><b>${esc(name)}</b> ${size(bytes)}</span>`).join("")}</div>` : "";
+  const jobError = s.job && s.job.error ? `<div class="confirm"><span>${esc(s.job.error)}</span><button data-act="job-ack">OK</button></div>` : "";
+  const main = s.live
+    ? `<button data-act="focus" ${s.live.tty ? "" : "disabled"}>Show window</button>`
+    : `<button class="primary" data-act="resume" ${state.busy.has(s.id) || working ? "disabled" : ""}>${state.busy.has(s.id) ? (s.archived ? "Unpacking…" : "Opening…") : "Resume"}</button>`;
+  const turns = s.recent.slice(-3).map((p) => `<div class="turn"><div class="who">You</div><div class="what">${esc(p.t)}</div></div>`).join("")
+    + (s.last_reply ? `<div class="turn claude"><div class="who">Claude</div><div class="what">${esc(firstPara(s.last_reply))}</div></div>` : "");
+  const renamer = state.renaming === s.id
+    ? `<form class="renamer" data-act="rename-form"><input name="name" value="${esc(s.title)}" maxlength="140" placeholder="Leave empty to use Claude's title"><button class="primary">Save</button><button type="button" data-act="rename-cancel">Cancel</button></form>`
+    : "";
+  const picked = state.selectMode && state.selected.has(s.id);
+  const c = s.context, pct = c ? pctOf(c) : 0;
+  const ctx = !c ? "" : `<span class="ctx ${pct >= 90 ? "full" : pct >= 70 ? "high" : ""}" title="Context: ${tok(c.tokens)} of ${tok(c.limit)} tokens in use. Claude compacts the conversation when it fills up."><i><b style="width:${Math.max(5, pct)}%"></b></i>${pct}% full</span>`;
+  const found = deepHits()[s.id];
+  const foundHtml = !found ? "" : `<div class="found"><div class="foundn">Said in ${found.count} message${found.count === 1 ? "" : "s"}${found.count > found.snips.length ? ", latest shown" : ""}</div>${found.snips.map((x) =>
+    `<div class="hit"><span class="who">${x.w === "u" ? "You" : "Claude"}${x.ts ? " · " + esc(ago(x.ts)) : ""}</span>${mark(x.t.replace(/\*\*|`|^#+ /g, ""))}</div>`).join("")}</div>`;
+  const hex = s.color ? colorHex(s.color) : "";
+  const dot = `<button class="dot ${hex ? "set" : ""}" data-act="color" title="Window colour: ${hex ? colorLabel(s.color) : "not chosen yet"}. Click to change." ${hex ? `style="background:${hex}"` : ""}></button>`;
+  const swatches = state.coloring !== s.id ? "" : `<div class="swatches"><span>Window colour</span>${(state.data.colors || []).map(([name, c]) =>
+    `<button class="dot set ${s.color === name ? "on" : ""}" data-act="color-pick" data-color="${name}" title="${colorLabel(name)}" style="background:${c}"></button>`).join("")}</div>`;
+  const confirm = state.confirming === s.id
+    ? (s.live
+      ? `<div class="confirm"><span>This conversation is open in Terminal. Close it there first, then delete it.</span><button data-act="trash-no">OK</button></div>`
+      : `<div class="confirm"><span>Move <b>${esc(s.title)}</b> to the Trash? You can still pull it back out until you empty the Trash, which frees ${size(s.size)}.</span><button class="danger" data-act="trash-yes">Move to Trash</button><button data-act="trash-no">Cancel</button></div>`)
+    : "";
+  return `<article class="row ${s.live ? "live" : ""} ${state.open.has(s.id) && !state.selectMode ? "open" : ""} ${picked ? "picked" : ""}" data-id="${s.id}" ${s.live && hex ? `style="border-left-color:${hex}"` : ""}>
+    <div class="top" data-act="toggle">
+      ${state.selectMode ? `<input type="checkbox" class="check" ${picked ? "checked" : ""} tabindex="-1">` : ""}
+      <div class="info">
+        <div class="title">${dot}<h3>${esc(s.title)}</h3>${badge}</div>
+        <div class="meta"><span class="folder">${esc(tilde(s.folder))}</span><span>${esc(ago(s.last_ts))}</span><span>${s.prompts} ${s.prompts === 1 ? "prompt" : "prompts"}</span><span>${sizeText}</span>${ctx}</div>
+        ${last ? `<div class="snip">${esc(oneLine(last).slice(0, 200))}</div>` : ""}
+        ${swatches}${foundHtml}
+      </div>
+      <div class="actions" ${state.selectMode ? "hidden" : ""}>
+        <button class="star ${s.pinned ? "on" : ""}" data-act="pin" title="${s.pinned ? "Unpin" : "Pin to the top"}">★</button>
+        ${main}
+      </div>
+    </div>
+    <div class="detail">
+      <h4>Where you left off</h4>
+      ${turns || '<div class="turn"><div class="what">Nothing said yet.</div></div>'}
+      <div class="facts">
+        <span>Started ${esc(when(s.first_ts))}</span><span>Last active ${esc(when(s.last_ts))}</span>
+        <span>${sizeText} on disk</span><span>Starts in <code>${esc(tilde(s.launch))}</code></span>
+        ${c ? `<span>Context ${tok(c.tokens)} of ${tok(c.limit)} tokens (${pct}%)${c.model ? " · " + esc(c.model.replace(/^claude-/, "")) : ""}</span>` : ""}
+      </div>
+      ${parts}
+      <div class="tools">
+        <button class="ghost" data-act="rename" title="Also sets the title at the top of its Terminal window">Rename</button>
+        <button class="ghost" data-act="copy">Copy resume command</button>
+        <button class="ghost" data-act="hide">${s.hidden ? "Unhide" : "Hide from the hub"}</button>
+        ${s.archived ? `<button class="ghost" data-act="unarchive" ${working ? "disabled" : ""}>Unpack</button>`
+          : `<button class="ghost" data-act="archive" ${working || s.live ? "disabled" : ""} title="${s.live ? "Close it in Terminal first" : "Pack it into one small file. Resume still works."}">Compress</button>`}
+        <button class="ghost danger-text" data-act="trash">Delete…</button>
+      </div>
+      ${renamer}${confirm}${jobError}
+    </div>
+  </article>`;
+}
+
+function render() {
+  const d = state.data;
+  if (!d) return;
+  const all = d.sessions;
+  const liveCount = all.filter((s) => s.live).length;
+  const hiddenCount = all.filter((s) => s.hidden).length;
+  $("sub").textContent = d.indexing && !all.length ? "Reading your conversations…"
+    : `${all.length} conversation${all.length === 1 ? "" : "s"} · ${liveCount} open now · ${size(all.reduce((n, s) => n + s.size, 0))} on disk`;
+  $("selectBtn").textContent = state.selectMode ? "Done" : "Select";
+  $("selectBtn").classList.toggle("on", state.selectMode);
+  $("autoOpen").checked = d.settings.open_after_restart;
+  $("menuBar").checked = d.settings.menu_bar;
+  $("remoteControl").checked = d.settings.remote_control;
+  $("menuBar").parentElement.hidden = !nativeApp;
+  const folderBtn = (f) => `<button data-act="new-in" data-path="${esc(f.path)}"><span class="folder">${esc(tilde(f.path))}</span>${f.count ? `<small>${f.count} started here</small>` : ""}</button>`;
+  const usual = d.folders.filter((f) => f.start), others = d.folders.filter((f) => !f.start);
+  $("newPanel").innerHTML = !state.newOpen ? "" : `<div class="newpanel">
+      <h4>Start where you usually do</h4><div class="folders">${usual.map(folderBtn).join("") || folderBtn({ path: d.home, count: 0 })}</div>
+      ${others.length ? `<h4>Or in a folder you have worked in</h4><div class="folders">${others.map(folderBtn).join("")}</div>` : ""}
+      <h4>Or somewhere else</h4>
+      ${nativeApp ? `<div class="folders"><button data-act="choose-folder">Choose a folder…</button></div>`
+        : `<form class="renamer newpath" style="margin-top:0"><input name="path" placeholder="/path/to/folder" autocomplete="off"><button class="primary">Start</button></form>`}
+      <div class="hint">Claude keeps its memory per start folder, so a conversation started somewhere new begins without the notes from your usual one.</div>
+    </div>`;
+  const L = d.look;
+  const lookHtml = !L ? "" : `<span>Terminal text size</span><select id="lookSize" title="Text size in Claude Dark windows">${L.sizes.map((n) => `<option ${n === L.size ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <span>Bold text</span>${L.bolds.map(([name, hex]) => `<button class="dot set ${L.bold === name ? "on" : ""}" data-act="look-bold" data-bold="${name}" title="${name[0].toUpperCase() + name.slice(1)}" style="background:${hex}"></button>`).join("")}`;
+  if (lookHtml !== state.lookHtml) { state.lookHtml = lookHtml; $("look").innerHTML = lookHtml; }  // not redrawn while its menu is open
+  $("hiddenToggle").innerHTML = hiddenCount ? `<button class="linkish" data-act="toggle-hidden">${state.showHidden ? "Stop showing" : "Show"} ${hiddenCount} hidden</button>` : "";
+
+  const byId = Object.fromEntries(all.map((s) => [s.id, s]));
+  for (const id of [...state.selected]) if (!byId[id]) state.selected.delete(id);
+  const order = (list) => state.sort === "largest" ? [...list].sort((a, b) => b.size - a.size)
+    : state.sort === "name" ? [...list].sort((a, b) => a.title.localeCompare(b.title)) : list;
+  const r = d.restore;
+  const waiting = r ? r.sids.map((id) => byId[id]).filter(Boolean) : [];
+  $("restore").innerHTML = waiting.length ? `<div class="banner">
+      <div><b>${waiting.length === 1 ? "1 conversation was" : waiting.length + " conversations were"} open when your Mac last shut down</b>
+      <div class="names">${waiting.map((s) => esc(s.title)).join(" · ")}</div></div>
+      <div class="btns"><button class="primary" data-act="restore-all">Reopen ${waiting.length === 1 ? "it" : "all " + waiting.length}</button><button data-act="restore-dismiss">Dismiss</button></div>
+    </div>` : "";
+
+  const q = state.q.toLowerCase();
+  let html = "";
+  if (q) {
+    const deep = deepHits();
+    const hits = all.filter((s) => deep[s.id] || [s.title, s.folder, s.launch, ...s.recent.map((p) => p.t), s.last_reply].join("\n").toLowerCase().includes(q));
+    state.visible = hits.map((s) => s.id);
+    html = hits.length ? order(hits).map(rowHtml).join("") : `<div class="empty">Nothing matches “${esc(state.q)}”.</div>`;
+  } else {
+    const shown = all.filter((s) => !s.hidden);
+    const groups = [
+      ["Open now", shown.filter((s) => s.live)],
+      ["Pinned", shown.filter((s) => !s.live && s.pinned)],
+      ["Recent", shown.filter((s) => !s.live && !s.pinned && !s.archived)],
+      ["Compressed", shown.filter((s) => !s.pinned && s.archived)],
+      ["Hidden", state.showHidden ? all.filter((s) => s.hidden) : []],
+    ];
+    state.visible = groups.flatMap(([, items]) => items.map((s) => s.id));
+    for (const [name, items] of groups) if (items.length) html += `<h2>${name}</h2>` + order(items).map(rowHtml).join("");
+    if (!html) html = `<div class="empty">${d.indexing ? "Reading your conversations…" : "No conversations yet. Start one with <code>claude</code> in Terminal and it will show up here."}</div>`;
+  }
+  $("list").innerHTML = html;
+  const sel = [...state.selected].map((id) => byId[id]);
+  const allPinned = sel.length && sel.every((s) => s.pinned), allHidden = sel.length && sel.every((s) => s.hidden);
+  const openOnes = sel.filter((s) => s.live).length;
+  $("bulk").innerHTML = !state.selectMode ? "" : state.confirming === "bulk"
+    ? `<div class="bulkbar"><span class="grow">Move ${sel.length} conversation${sel.length === 1 ? "" : "s"} (${size(sel.reduce((n, s) => n + s.size, 0))}) to the Trash?${openOnes ? ` ${openOnes} still open in Terminal will be skipped.` : ""}</span>
+        <button class="danger" data-act="bulk-trash-yes">Move to Trash</button><button data-act="trash-no">Cancel</button></div>`
+    : `<div class="bulkbar"><span class="grow">${sel.length ? `${sel.length} selected · ${size(sel.reduce((n, s) => n + s.size, 0))}` : "Click conversations to select them"}</span>
+        <button data-act="select-all">Select all</button>
+        <button data-act="bulk-pin" ${sel.length ? "" : "disabled"}>${allPinned ? "Unpin" : "Pin"}</button>
+        <button data-act="bulk-hide" ${sel.length ? "" : "disabled"}>${allHidden ? "Unhide" : "Hide"}</button>
+        <button data-act="bulk-archive" ${sel.some((s) => !s.archived && !s.live) ? "" : "disabled"}>Compress</button>
+        <button class="danger" data-act="bulk-trash" ${sel.length ? "" : "disabled"}>Delete…</button>
+        <button data-act="select-mode">Done</button></div>`;
+  const input = document.querySelector(".row .renamer input");
+  if (input) { input.focus(); input.select(); }
+}
+
+async function load(force) {
+  try {
+    const raw = await (await fetch("/api/state")).text();
+    if (raw === state.raw && !force) return;
+    if (document.activeElement && document.activeElement.closest(".renamer") && !force) { state.pending = true; return; }
+    const fresh = JSON.parse(raw);
+    if (state.data && fresh.page && state.data.page && fresh.page !== state.data.page) { location.reload(); return; }
+    state.raw = raw;
+    state.data = fresh;
+    render();
+  } catch (e) {
+    $("sub").textContent = "The hub is not answering. It restarts by itself; this page will catch up.";
+  }
+}
+
+async function resume(id) {
+  state.busy.add(id); render();
+  const res = await post("/api/resume", { id });
+  if (res.ok) toast("Opening it in Terminal…"); else toast(res.error || "Could not open it.");
+  setTimeout(() => { state.busy.delete(id); load(true); }, 4000);
+}
+
+async function startNew(path) {
+  const res = await post("/api/new", { cwd: path });
+  if (res.ok) { toast("Starting a new conversation in " + tilde(path) + "…"); state.newOpen = false; render(); }
+  else toast(res.error || "Could not start it.");
+}
+window.hubFolderChosen = (path) => { if (path) startNew(path); };
+
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]");
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === "rename-form") return;
+  const row = el.closest(".row");
+  const id = row && row.dataset.id;
+  const s = id && state.data.sessions.find((x) => x.id === id);
+  if (act !== "toggle") ev.stopPropagation();
+  if (act === "toggle") {
+    if (ev.target.closest("button")) return;
+    if (state.selectMode) {
+      state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
+      state.confirming = null;
+      render();
+      return;
+    }
+    state.open.has(id) ? state.open.delete(id) : state.open.add(id);
+    row.classList.toggle("open");
+  } else if (act === "new-toggle") {
+    state.newOpen = !state.newOpen; render();
+  } else if (act === "new-in") {
+    startNew(el.dataset.path);
+  } else if (act === "choose-folder") {
+    window.webkit.messageHandlers.hub.postMessage({ action: "chooseFolder" });
+  } else if (act === "archive" || act === "unarchive" || act === "bulk-archive") {
+    const ids = act === "bulk-archive" ? state.data.sessions.filter((x) => state.selected.has(x.id) && !x.archived && !x.live).map((x) => x.id) : [id];
+    const res = await post(act === "unarchive" ? "/api/unarchive" : "/api/archive", { ids });
+    toast(res.ok ? (act === "unarchive" ? "Unpacking…" : `Compressing ${ids.length === 1 ? "it" : ids.length + " conversations"}. Each copy is checked before the original is removed.`) : (res.error || "Could not do that."));
+    load(true);
+  } else if (act === "job-ack") {
+    await post("/api/job-ack", { id }); load(true);
+  } else if (act === "select-mode") {
+    state.selectMode = !state.selectMode; state.selected.clear(); state.confirming = null; state.renaming = null; render();
+  } else if (act === "select-all") {
+    const every = state.visible.every((v) => state.selected.has(v));
+    state.selected = new Set(every ? [] : state.visible); render();
+  } else if (act === "trash") {
+    state.confirming = state.confirming === id ? null : id; render();
+  } else if (act === "trash-no") {
+    state.confirming = null; render();
+  } else if (act === "trash-yes" || act === "bulk-trash-yes") {
+    const ids = act === "trash-yes" ? [id] : [...state.selected];
+    el.disabled = true;
+    const res = await post("/api/delete", { ids });
+    state.confirming = null;
+    const n = res.deleted || 0;
+    toast(res.ok ? `Moved ${n === 1 ? "it" : n + " conversations"} to the Trash.` : (n ? `Moved ${n} to the Trash. ` : "") + (res.error || "Could not delete."));
+    load(true);
+  } else if (act === "bulk-trash") {
+    state.confirming = "bulk"; render();
+  } else if (act === "bulk-pin" || act === "bulk-hide") {
+    const ids = [...state.selected], picked = state.data.sessions.filter((x) => state.selected.has(x.id));
+    const key = act === "bulk-pin" ? "pinned" : "hidden";
+    await post(act === "bulk-pin" ? "/api/pin" : "/api/hide", { ids, on: !picked.every((x) => x[key]) });
+    load(true);
+  } else if (act === "resume") {
+    resume(id);
+  } else if (act === "focus") {
+    const res = await post("/api/focus", { id });
+    if (!res.ok) toast(res.error || "Could not find the window.");
+  } else if (act === "look-bold") {
+    const res = await post("/api/look", { bold: el.dataset.bold });
+    toast(res.ok ? "Bold text colour changed in your Claude Dark windows." : (res.error || "Could not change it."));
+    load(true);
+  } else if (act === "color") {
+    state.coloring = state.coloring === id ? null : id; render();
+  } else if (act === "color-pick") {
+    const res = await post("/api/color", { id, color: el.dataset.color });
+    state.coloring = null;
+    toast(!res.ok ? (res.error || "Could not change the colour.") : res.applied ? "Window colour changed." : "It will open in that colour next time.");
+    load(true);
+  } else if (act === "pin") {
+    await post("/api/pin", { id, on: !s.pinned }); load(true);
+  } else if (act === "hide") {
+    await post("/api/hide", { id, on: !s.hidden });
+    toast(s.hidden ? "Back in the list." : "Hidden. The conversation itself is untouched.");
+    load(true);
+  } else if (act === "copy") {
+    const res = await post("/api/copy", { text: command(s) });
+    toast(res.ok ? "Copied. Paste it into any terminal." : command(s));
+  } else if (act === "rename") {
+    state.renaming = id; state.open.add(id); render();
+  } else if (act === "rename-cancel") {
+    state.renaming = null; render();
+  } else if (act === "toggle-hidden") {
+    state.showHidden = !state.showHidden; render();
+  } else if (act === "restore-all") {
+    el.disabled = true; el.textContent = "Opening…";
+    const res = await post("/api/resume-many", { ids: state.data.restore.sids });
+    toast(res.ok ? `Opening ${res.opened} in Terminal…` : (res.error || "Could not open them."));
+    setTimeout(() => load(true), 5000);
+  } else if (act === "restore-dismiss") {
+    await post("/api/restore/dismiss"); load(true);
+  }
+});
+
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest(".renamer");
+  if (!form) return;
+  ev.preventDefault();
+  if (form.classList.contains("newpath")) { startNew(form.elements.path.value.trim()); return; }
+  const id = form.closest(".row").dataset.id;
+  const res = await post("/api/rename", { id, name: form.elements.name.value });
+  state.renaming = null;
+  toast(!res.ok ? (res.error || "Could not rename it.") : res.window === true ? "Renamed. The window title changed too."
+    : res.window === false ? "Renamed. That window keeps its own title until you reopen it from the hub." : "Renamed. Its window will open with this title.");
+  load(true);
+});
+
+// Typing filters the list at once; a moment later the hub also looks through everything said.
+async function deepSearch() {
+  const q = state.q;
+  try {
+    const res = await (await fetch("/api/search?q=" + encodeURIComponent(q))).json();
+    if (q !== state.q) return;
+    state.deep = { q, hits: res.hits || {} };
+    render();
+  } catch (e) { /* the plain filter still works */ }
+}
+$("q").addEventListener("input", (ev) => {
+  state.q = ev.target.value.trim(); render();
+  clearTimeout(deepSearch.timer);
+  if (state.q.length >= 2) deepSearch.timer = setTimeout(deepSearch, 250);
+});
+document.addEventListener("change", async (ev) => {
+  if (ev.target.id !== "lookSize") return;
+  const res = await post("/api/look", { size: Number(ev.target.value) });
+  toast(res.ok ? "Text size changed in your Claude Dark windows." : (res.error || "Could not change it."));
+  state.lookHtml = ""; load(true);
+});
+$("sort").addEventListener("change", (ev) => { state.sort = ev.target.value; render(); });
+$("menuBar").addEventListener("change", (ev) => post("/api/settings", { menu_bar: ev.target.checked }));
+$("remoteControl").addEventListener("change", (ev) => post("/api/settings", { remote_control: ev.target.checked }));
+$("autoOpen").addEventListener("change", (ev) => post("/api/settings", { open_after_restart: ev.target.checked }));
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "/" && document.activeElement.tagName !== "INPUT") { ev.preventDefault(); $("q").focus(); }
+  if (ev.key === "Escape" && (state.renaming || state.confirming || state.coloring)) { state.renaming = null; state.confirming = null; state.coloring = null; render(); }
+  else if (ev.key === "Escape" && state.selectMode) { state.selectMode = false; state.selected.clear(); render(); }
+});
+
+load();
+setInterval(load, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

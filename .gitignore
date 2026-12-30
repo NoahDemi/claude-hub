@@ -1,0 +1,9 @@
+# The hub's own data: an index and the text of your conversations. Never commit these.
+state/
+archive/
+
+# Local leftovers
+*.backup-*
+__pycache__/
+.DS_Store
+terminal/makeprofile

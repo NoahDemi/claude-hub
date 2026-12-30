@@ -1,0 +1,89 @@
+#!/bin/zsh
+# termtint: colour-tint one Apple Terminal window so windows are easy to tell apart.
+#   termtint blue            tint the window this runs in
+#   termtint auto:SEED       pick a colour no other open window is using (SEED keeps the choice steady)
+#   termtint reset           back to the look's own background
+#   termtint restyle         switch the window to the "Claude Dark" look
+#   termtint --tty /dev/ttys003 green     act on another window
+# Prints the colour it used; exits 2 if no Terminal window was found for that terminal.
+emulate -L zsh
+typeset -A BG=(orange '#33241B' blue '#1A2536' green '#1A2C20' purple '#281F38' red '#361D1D'
+               yellow '#302B15' teal '#152C2E' pink '#341D2B' gray '#262624')
+ORDER=(blue green purple teal pink yellow orange red)
+
+tty=
+[[ $1 == --tty ]] && { tty=$2; shift 2 }
+if [[ -z $tty ]]; then
+  tty=$(tty 2>/dev/null)
+  if [[ $tty != /dev/* ]]; then           # no terminal of our own: use the nearest parent's
+    pid=$$ tty=
+    while (( pid > 1 )); do
+      t=$(ps -o tty= -p $pid 2>/dev/null | tr -d ' ')
+      [[ -n $t && $t != '??' ]] && { tty=/dev/$t; break }
+      pid=$(ps -o ppid= -p $pid 2>/dev/null | tr -d ' ')
+      [[ -n $pid ]] || break
+    done
+  fi
+fi
+[[ $tty == /dev/tty* ]] || { print -u2 "termtint: not inside a Terminal window"; exit 1 }
+
+osa() {  # $1 = AppleScript line to run on the matching tab (as t); fails if no window matched
+  local hit
+  hit=$(/usr/bin/osascript 2>/dev/null <<OSA
+set hit to false
+tell application "Terminal"
+  repeat with w in windows
+    try
+      repeat with t in tabs of w
+        if tty of t is "$tty" then
+          $1
+          set hit to true
+        end if
+      end repeat
+    end try
+  end repeat
+end tell
+return hit
+OSA
+)
+  [[ $hit == true ]]
+}
+rgb16() { local h=${1#\#}; print -- "$(( 16#${h[1,2]} * 257 )), $(( 16#${h[3,4]} * 257 )), $(( 16#${h[5,6]} * 257 ))" }
+
+what=${1:-}
+case $what in
+  reset)   osa 'set background color of t to background color of settings set (name of current settings of t)' || exit 2; print reset; exit 0 ;;
+  restyle) osa 'set current settings of t to settings set "Claude Dark"' || exit 2; print restyle; exit 0 ;;
+  auto*)
+    seed=${what#auto}; seed=${seed#:}
+    # Colours other windows already use.
+    used=$(/usr/bin/osascript 2>/dev/null <<OSA
+set out to ""
+tell application "Terminal"
+  repeat with w in windows
+    try
+      repeat with t in tabs of w
+        if tty of t is not "$tty" then
+          set c to background color of t
+          set out to out & (((item 1 of c) div 257) as text) & " " & (((item 2 of c) div 257) as text) & " " & (((item 3 of c) div 257) as text) & linefeed
+        end if
+      end repeat
+    end try
+  end repeat
+end tell
+return out
+OSA
+)
+    integer sum=0 i n=${#ORDER}
+    for (( i = 1; i <= ${#seed}; i++ )); do ch=$seed[i]; (( sum += #ch * i )); done
+    pick=
+    for (( i = 0; i < n; i++ )); do
+      c=$ORDER[$(( (sum + i) % n + 1 ))]; h=${BG[$c]#\#}
+      key="$(( 16#${h[1,2]} )) $(( 16#${h[3,4]} )) $(( 16#${h[5,6]} ))"
+      [[ $'\n'$used$'\n' == *$'\n'$key$'\n'* ]] || { pick=$c; break }
+    done
+    what=${pick:-$ORDER[$(( sum % n + 1 ))]} ;;
+esac
+[[ -n ${BG[$what]} ]] || { print -u2 "termtint: colours are ${(k)BG}, or auto, reset, restyle"; exit 1 }
+osa "set background color of t to {$(rgb16 $BG[$what])}" || { print -u2 "termtint: no Terminal window on $tty"; exit 2 }
+print -- $what
