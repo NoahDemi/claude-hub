@@ -985,8 +985,57 @@ def title_owner(sid):
     return bool(st and st["owned"])
 
 
+# The leading space matters: a question asked while the shell starts (such as zsh's "insecure
+# directories" one) reads one key, and would otherwise eat the first letter of the command.
+ITERM_OPEN_SCRIPT = '''on run argv
+  tell application id "com.googlecode.iterm2"
+    activate
+    set w to (create window with default profile)
+    tell current session of w to write text " exec " & quoted form of (item 1 of argv)
+  end tell
+end run'''
+
+
+def iterm_installed():
+    return any(os.path.isdir(os.path.join(d, "iTerm.app"))
+               for d in ("/Applications", os.path.join(HOME, "Applications")))
+
+
+def open_in_iterm(script):
+    """Run a launch script in a new iTerm window. Returns an error to show, or None."""
+    try:
+        done = subprocess.run(["/usr/bin/osascript", "-e", ITERM_OPEN_SCRIPT, script],
+                              capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return "macOS may be asking whether Claude Hub may control iTerm. Allow it, then try again."
+    if done.returncode == 0:
+        return None
+    if "-1743" in done.stderr or "Not authorized" in done.stderr:
+        return ("macOS blocked this. Allow iTerm under System Settings > Privacy & Security > "
+                "Automation, then try again.")
+    return "Could not open iTerm: " + done.stderr.strip()
+
+
 def run_in_terminal(name, cwd, claude_args, colour, title):
-    """Open a Terminal window in `cwd` running claude with the given arguments."""
+    """Open a window in `cwd` running claude with the given arguments: in iTerm when it is
+    installed, otherwise in Apple's Terminal."""
+    iterm = iterm_installed()
+    if iterm:
+        # Colour the tab, not the background, so it is readable with any iTerm theme. Claude Code
+        # keeps its own window title, because the hub can only update titles in Apple's Terminal.
+        h = COLOURS[colour].lstrip("#")
+        look = "" if colour == "gray" else "printf '%s'\n" % "".join(
+            "\\033]6;1;bg;%s;brightness;%d\\007" % (part, int(h[i:i + 2], 16))
+            for part, i in (("red", 0), ("green", 2), ("blue", 4)))
+        title_env = ""
+    else:
+        look = ("# Use the Claude Dark look whatever Terminal's default is, then give this window its own\n"
+                "# background tint so open conversations are easy to tell apart.\n"
+                "TINT=%s\n"
+                "if [ -x \"$TINT\" ] && \"$TINT\" restyle >/dev/null 2>&1; then\n"
+                "  \"$TINT\" %s >/dev/null 2>&1\n"
+                "fi\n" % (shell_quote(TINT_TOOL), colour))
+        title_env = TITLE_OFF + " "
     os.makedirs(LAUNCH_DIR, exist_ok=True)
     script = os.path.join(LAUNCH_DIR, name + ".command")
     with open(script, "w") as fh:
@@ -1000,27 +1049,25 @@ def run_in_terminal(name, cwd, claude_args, colour, title):
             "  echo 'Claude Code can only resume a conversation from the folder it was started in.'\n"
             "  exec \"${SHELL:-/bin/zsh}\" -il\n"
             "fi\n"
-            "# Use the Claude Dark look whatever Terminal's default is, then give this window its own\n"
-            "# background tint so open conversations are easy to tell apart.\n"
-            "TINT=%(tint)s\n"
-            "if [ -x \"$TINT\" ] && \"$TINT\" restyle >/dev/null 2>&1; then\n"
-            "  \"$TINT\" %(colour)s >/dev/null 2>&1\n"
-            "fi\n"
+            "%(look)s"
             "tty > %(ttyfile)s 2>/dev/null  # lets the hub match this window to its conversation\n"
             "CLAUDE=$(command -v claude || echo %(bin)s)\n"
-            "# The hub keeps the window title showing this conversation's name, so Claude's own\n"
-            "# title is turned off for this run.\n"
             "printf '\\033]0;%%s\\007' %(title)s\n"
-            "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 \"$CLAUDE\" %(args)s\n"
+            "%(title_env)s\"$CLAUDE\" %(args)s\n"
             "exec \"${SHELL:-/bin/zsh}\" -il\n"
             % {"cwd": shell_quote(cwd), "bin": shell_quote(claude_binary()), "args": claude_args,
-               "colour": colour, "tint": shell_quote(TINT_TOOL), "ttyfile": shell_quote(os.path.join(LAUNCH_DIR, name + ".tty")),
+               "look": look, "title_env": title_env, "ttyfile": shell_quote(os.path.join(LAUNCH_DIR, name + ".tty")),
                "title": shell_quote(CONTROL_RE.sub(" ", title)[:90])})
     os.chmod(script, 0o755)
-    done = subprocess.run(["/usr/bin/open", "-a", TERMINAL_APP, script],
-                          capture_output=True, text=True)
-    if done.returncode != 0:
-        return {"ok": False, "error": "Could not open Terminal: " + done.stderr.strip()}
+    if iterm:
+        error = open_in_iterm(script)
+        if error:
+            return {"ok": False, "error": error}
+    else:
+        done = subprocess.run(["/usr/bin/open", "-a", TERMINAL_APP, script],
+                              capture_output=True, text=True)
+        if done.returncode != 0:
+            return {"ok": False, "error": "Could not open Terminal: " + done.stderr.strip()}
     with lock:
         launches[name] = {"colour": colour, "time": time.time()}
     return {"ok": True}
@@ -1291,15 +1338,11 @@ def job_worker():
             jobs[sid] = {"kind": kind, "error": "Something went wrong: %r" % e}
 
 
-def focus(sid):
-    """Bring the Terminal window of an open conversation to the front."""
-    with lock:
-        lv = live.get(sid)
-    if not lv or not lv.get("tty"):
-        return {"ok": False, "error": "That conversation is not open in a Terminal window."}
-    tty = "/dev/" + lv["tty"]
-    script = '''
-tell application "Terminal"
+# AppleScript that brings the window holding one terminal device to the front, per terminal app.
+FOCUS_SCRIPTS = {
+    "Terminal": '''
+if application id "com.apple.Terminal" is not running then return "missing"
+tell application id "com.apple.Terminal"
   repeat with w in windows
     try
       repeat with t in tabs of w
@@ -1313,21 +1356,60 @@ tell application "Terminal"
     end try
   end repeat
 end tell
-return "missing"''' % tty
-    try:
-        done = subprocess.run(["/usr/bin/osascript", "-e", script],
-                              capture_output=True, text=True, timeout=20)
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "macOS is asking whether Claude Hub may control Terminal. "
-                                      "Allow it, then try again."}
-    if done.returncode != 0:
+return "missing"''',
+    "iTerm": '''
+if application id "com.googlecode.iterm2" is not running then return "missing"
+tell application id "com.googlecode.iterm2"
+  repeat with w in windows
+    repeat with t in tabs of w
+      repeat with s in sessions of t
+        if tty of s is "%s" then
+          if miniaturized of w then set miniaturized of w to false
+          select w
+          select t
+          select s
+          activate
+          return "found"
+        end if
+      end repeat
+    end repeat
+  end repeat
+end tell
+return "missing"''',
+}
+
+
+def app_running(name):
+    return subprocess.run(["/usr/bin/pgrep", "-f", "/%s.app/Contents/MacOS/" % name],
+                          capture_output=True).returncode == 0
+
+
+def focus(sid):
+    """Bring the Terminal or iTerm window of an open conversation to the front."""
+    with lock:
+        lv = live.get(sid)
+    if not lv or not lv.get("tty"):
+        return {"ok": False, "error": "That conversation is not open in a Terminal or iTerm window."}
+    tty = "/dev/" + lv["tty"]
+    problem = None
+    for app, script in FOCUS_SCRIPTS.items():
+        if not app_running(app):
+            continue
+        try:
+            done = subprocess.run(["/usr/bin/osascript", "-e", script % tty],
+                                  capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            problem = problem or ("macOS is asking whether Claude Hub may control %s. "
+                                  "Allow it, then try again." % app)
+            continue
+        if done.returncode == 0 and "found" in done.stdout:
+            return {"ok": True}
         if "-1743" in done.stderr or "Not authorized" in done.stderr:
-            return {"ok": False, "error": "macOS blocked this. Allow it under System Settings > "
-                                          "Privacy & Security > Automation, then try again."}
-        return {"ok": False, "error": done.stderr.strip() or "Terminal did not answer."}
-    if "found" not in done.stdout:
-        return {"ok": False, "error": "It is running, but not in a Terminal window I can find."}
-    return {"ok": True}
+            problem = problem or ("macOS blocked this. Allow %s under System Settings > "
+                                  "Privacy & Security > Automation, then try again." % app)
+        elif done.returncode != 0:
+            problem = problem or done.stderr.strip() or "%s did not answer." % app
+    return {"ok": False, "error": problem or "It is running, but not in a Terminal or iTerm window I can find."}
 
 
 def trash(sid):
