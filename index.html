@@ -446,7 +446,7 @@ async function load(force) {
 async function resume(id) {
   state.busy.add(id); render();
   const res = await post("/api/resume", { id });
-  if (res.ok) toast("Opening it in Terminal…"); else toast(res.error || "Could not open it.");
+  if (res.ok) toast("Opening it…"); else toast(res.error || "Could not open it.");
   setTimeout(() => { state.busy.delete(id); load(true); }, 4000);
 }
 
@@ -547,7 +547,7 @@ document.addEventListener("click", async (ev) => {
   } else if (act === "restore-all") {
     el.disabled = true; el.textContent = "Opening…";
     const res = await post("/api/resume-many", { ids: state.data.restore.sids });
-    toast(res.ok ? `Opening ${res.opened} in Terminal…` : (res.error || "Could not open them."));
+    toast(res.ok ? `Opening ${res.opened}…` : (res.error || "Could not open them."));
     setTimeout(() => load(true), 5000);
   } else if (act === "restore-dismiss") {
     await post("/api/restore/dismiss"); load(true);
